@@ -2685,10 +2685,20 @@ int DnNetGetInput()
 // bout told counts for its side; the one that decides the set ends the game after the win pose (--bout-end), as every
 // bout did before. Otherwise the side that lost (both on a draw) continues on its own PC: coin and start pressed for it
 // as its player would (real input, so the other PC, the spectators and the replay get it as any press), every 2.5 s from
-// 1 s after the bout is told until the next fight is under way, so both are back on character select, not the winner
-// against the computer. Given up after 12 tries (30 s): the game is then ended, and the room starts the bout again.
-static int gContinueAt = -1;
+// 1 s after the bout is told until the loser is on character select, so both are back on it, not the winner against
+// the computer. Then no more: the presses went on until the next fight before, all through the select (2026-11-29 잭5 vs
+// 아트핫도그, 3:3 push set: his picks went on and off while his PC pressed coin and start every 2.5 s). On select, read
+// off the game (bots, 2026-11-29): SF2 Dash's screen byte $ff8005 is 12 on the select screen (4 in the game); the 3:3
+// edition is back on its team select right after the battle with the winner on it, and the loser joins with one start
+// (DnSelectUp). Given up after 12 tries (30 s) that never reached select, or 90 s on select with no fight: the game is
+// then ended, and the room starts the bout again.
+static int gContinueAt = -1, gContinueSel = -1, gContinueStarts = 0;	// gContinueSel: the frame select came up, -1 before
 static bool gFightOn = false;
+// The loser is on character select: SF2 Dash's select screen; the 3:3 edition's team select once a start has gone in.
+static bool DnSelectUp()
+{
+	return PrByte(0xFF8005) == 12;
+}
 static void DnSetTold(int winner)
 {
 	if (!gArgs.boutEnd) return;
@@ -2696,7 +2706,7 @@ static void DnSetTold(int winner)
 	if (gSetWon[0] < 0) { gSetWon[0] = gArgs.setWon[0]; gSetWon[1] = gArgs.setWon[1]; }
 	if (winner >= 1 && winner <= 2 && ++gSetWon[winner - 1] >= gArgs.setFirst) { gBoutEndAt = (int)nCurrentFrame + gArgs.boutEnd; return; }
 	const int mySide = gArgs.me > 0 ? gSeat[gArgs.me - 1] + 1 : 0;
-	if (!gArgs.watch && !gArgs.replay && (winner == 0 || winner != mySide)) { gContinueAt = gFrame + 60; }
+	if (!gArgs.watch && !gArgs.replay && (winner == 0 || winner != mySide)) { gContinueAt = gFrame + 60; gContinueSel = -1; gContinueStarts = 0; }
 }
 static uint32_t DnSetContinue()
 {
@@ -2704,10 +2714,20 @@ static uint32_t DnSetContinue()
 	if (gFightOn) { gContinueAt = -1; return 0; }	// the next fight is on: done
 	const int t = gFrame - gContinueAt;
 	if (t < 0) return 0;
+	if (gContinueSel < 0 && DnSelectUp()) {
+		gContinueSel = gFrame;
+		char e[80];
+		sprintf(e, "{\"ev\":\"continue\",\"select\":%d,\"starts\":%d}", gFrame, gContinueStarts);
+		DnEmit(e);
+	}
+	if (gContinueSel >= 0) {	// on select: the player picks; ended only if no fight comes in 90 s
+		if (gFrame - gContinueSel >= 90 * 60) { gContinueAt = -1; gBoutEndAt = (int)nCurrentFrame + 1; }
+		return 0;
+	}
 	const int step = t % 150;
 	if (step == 0 && t / 150 >= 12) { gContinueAt = -1; gBoutEndAt = (int)nCurrentFrame + 1; return 0; }	// never came back: ended, the room plays it again
 	if (step < DN_COIN_FRAMES) return gCoinMask;
-	if (step >= DN_START_AT && step < DN_START_END) return gStartMask;
+	if (step >= DN_START_AT && step < DN_START_END) { if (step == DN_START_END - 1) gContinueStarts++; return gStartMask; }
 	return 0;
 }
 
