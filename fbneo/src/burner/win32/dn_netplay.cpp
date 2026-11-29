@@ -665,6 +665,16 @@ static void DnBoutCheck();
 static uint32_t DnSetContinue();
 static int gSetWon[2] = { -1, -1 };	// a push-out set: the bouts each side has won, from its first bout told (DnSetTold)
 static int gBoutEndAt = -1;	// --bout-end: the frame the game ends on, once a bout is told
+// The sound check's rollback side (owner 2026-11-29: breaks heard in a match where the sound card and the line showed
+// nothing). The frame last played keeps its sound (DnNetAdvanceFrame); when a rollback re-runs that frame, the corrected
+// sound is set beside what was played. rbSnd: rollbacks that changed it (an effect cut short, or one that should have
+// begun earlier and now starts late, without its start); rbClick: of those, the ones whose last sample moved by RB_CLICK
+// or more, where the next frame goes on from the corrected sound and the speaker jumps; rbJump: the largest such move.
+// Counting only: nothing played changes.
+enum { RB_CLICK = 2048 };
+static std::vector<INT16> gPlayed;
+static int gPlayedFrame = -1, gRbSnd = 0, gRbClick = 0, gRbJump = 0;
+
 static void DnStepFrame(bool draw)
 {
 	if (!draw) {
@@ -678,6 +688,16 @@ static void DnStepFrame(bool draw)
 	}
 	nCurrentFrame++;
 	BurnDrvFrame();
+	const size_t n = nBurnSoundLen > 0 ? (size_t)nBurnSoundLen * 2 : 0;
+	if (!draw && n && pBurnSoundOut && (int)nCurrentFrame == gPlayedFrame && gPlayed.size() == n) {
+		gPlayedFrame = -1;	// once per played frame
+		if (memcmp(gPlayed.data(), pBurnSoundOut, n * sizeof(INT16))) {
+			gRbSnd++;
+			const int jl = abs(gPlayed[n - 2] - pBurnSoundOut[n - 2]), jr = abs(gPlayed[n - 1] - pBurnSoundOut[n - 1]), jump = jl > jr ? jl : jr;
+			if (jump >= RB_CLICK) gRbClick++;
+			if (jump > gRbJump) gRbJump = jump;
+		}
+	}
 }
 
 // ---------------------------------------------------------------- spectators
@@ -2744,6 +2764,7 @@ void DnNetAdvanceFrame()
 	if (!gSession && !gAlone) return;
 	static FILE* dump = gArgs.soundDump.empty() ? NULL : _wfopen(gArgs.soundDump.c_str(), L"wb");
 	if (dump && pBurnSoundOut) fwrite(pBurnSoundOut, 4, nBurnSoundLen, dump);	// what this frame played; compared against the peer in tests
+	if (gSession && pBurnSoundOut && nBurnSoundLen > 0) { gPlayed.assign(pBurnSoundOut, pBurnSoundOut + nBurnSoundLen * 2); gPlayedFrame = (int)nCurrentFrame; }	// the sound check (DnStepFrame)
 	if (gSession) ggpo_advance_frame(gSession);
 	gFrame++;
 	if ((gSession || gArgs.feed) && gFrame % DN_FEED_EVERY == 0) DnEmitFeed();
@@ -2801,7 +2822,7 @@ void DnNetPollWait()
 // waited frame faded, a frame squeezed) and, watching, the frames waited for the feed, the pauses and the frames jumped to
 // catch up. Only a second that had any goes to the lobby ({"ev":"aud"}: the match log, and summed into the problem log's
 // summary); the first 10 s are left out (the start waits for the peer or the feed by design). Once: which output plays.
-extern void DnAudioTake(int* pEmpty, int* pLow, int* pFade, int* pSqueeze);
+extern void DnAudioTake(int* pEmpty, int* pLow, int* pFade, int* pSqueeze, int* pRaised, int* pMinPad);
 extern bool DnAudioInfo(UINT32* pBuffer, UINT32* pTarget);
 static void DnSoundCheck()
 {
@@ -2818,14 +2839,14 @@ static void DnSoundCheck()
 	const DWORD now = GetTickCount();
 	if (now - last < 1000) return;
 	last = now;
-	int empty, low, fade, squeeze;
-	DnAudioTake(&empty, &low, &fade, &squeeze);
-	if (gFrame < 600) { gWatchWait = gWatchPauses = gWatchSkip = 0; return; }
-	if (!(empty | low | fade | squeeze | gWatchWait | gWatchPauses | gWatchSkip)) return;
-	char j[192];
-	sprintf(j, "{\"ev\":\"aud\",\"empty\":%d,\"low\":%d,\"fade\":%d,\"squeeze\":%d,\"wait\":%d,\"pause\":%d,\"skip\":%d,\"frame\":%d}",
-		empty, low, fade, squeeze, gWatchWait, gWatchPauses, gWatchSkip, gFrame);
-	gWatchWait = gWatchPauses = gWatchSkip = 0;
+	int empty, low, fade, squeeze, raised, lvl;
+	DnAudioTake(&empty, &low, &fade, &squeeze, &raised, &lvl);
+	if (gFrame < 600) { gWatchWait = gWatchPauses = gWatchSkip = gRbSnd = gRbClick = gRbJump = 0; return; }
+	if (!(empty | low | fade | squeeze | gWatchWait | gWatchPauses | gWatchSkip | gRbSnd)) return;
+	char j[256];
+	sprintf(j, "{\"ev\":\"aud\",\"empty\":%d,\"low\":%d,\"fade\":%d,\"squeeze\":%d,\"wait\":%d,\"pause\":%d,\"skip\":%d,\"rbSnd\":%d,\"rbClick\":%d,\"rbJump\":%d,\"raised\":%d,\"lvl\":%d,\"frame\":%d}",
+		empty, low, fade, squeeze, gWatchWait, gWatchPauses, gWatchSkip, gRbSnd, gRbClick, gRbJump, raised, lvl, gFrame);
+	gWatchWait = gWatchPauses = gWatchSkip = gRbSnd = gRbClick = gRbJump = 0;
 	DnEmit(j);
 }
 

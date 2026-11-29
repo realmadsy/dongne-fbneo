@@ -470,11 +470,14 @@ static INT16 nDrcLastL = 0, nDrcLastR = 0;	// the last sample written, for that 
 // did - the buffer empty (the card played silence before it: a tear) or under ~10 ms, a waited frame faded to silence, a
 // frame squeezed into the little room left. Integer adds on a write that has read the padding already; dn_netplay.cpp
 // takes and clears them once a second (DnAudioTake) and tells the lobby only a second that had any.
-static int nDnAudEmpty = 0, nDnAudLow = 0, nDnAudFade = 0, nDnAudSqueeze = 0;
-void DnAudioTake(int* pEmpty, int* pLow, int* pFade, int* pSqueeze)
+static int nDnAudEmpty = 0, nDnAudLow = 0, nDnAudFade = 0, nDnAudSqueeze = 0, nDnAudRaised = 0;
+static UINT32 nDnAudMinPad = ~0u;	// the lowest queue a write found this second (samples)
+void DnAudioTake(int* pEmpty, int* pLow, int* pFade, int* pSqueeze, int* pRaised, int* pMinPad)
 {
 	*pEmpty = nDnAudEmpty; *pLow = nDnAudLow; *pFade = nDnAudFade; *pSqueeze = nDnAudSqueeze;
-	nDnAudEmpty = nDnAudLow = nDnAudFade = nDnAudSqueeze = 0;
+	*pRaised = nDnAudRaised; *pMinPad = nDnAudMinPad == ~0u ? -1 : (int)nDnAudMinPad;
+	nDnAudEmpty = nDnAudLow = nDnAudFade = nDnAudSqueeze = nDnAudRaised = 0;
+	nDnAudMinPad = ~0u;
 }
 // which output plays (DirectSound when WASAPI couldn't start: none of the above is counted then) and its buffer, in samples
 bool DnAudioInfo(UINT32* pBuffer, UINT32* pTarget)
@@ -486,6 +489,13 @@ enum { DRC_FADE = 256 };	// samples (5 ms) to fade out to silence or in from it
 static INT16* pDrcOut = NULL;
 static INT32 nDrcOutMax = 0;
 static double dDrcLevel = -1.0, dDrcFrac = 0.0;
+// How much to keep queued, in frames (owner 2026-11-29: 기알84 heard breaks at two stage starts, the only two seconds his
+// queue ran under ~10 ms). Two frames, until a write finds the queue run low or out while playing: then about 2.75 for
+// the rest of the game (what the card's buffer leaves room for, a write's frame and a quarter free), so the next such
+// moment has ~12 ms more to spend. The sound comes that much later on that PC; the game's frames, input and picture don't.
+// Not the first 10 s (the queue starts empty) nor half a second after a wait (it ran down by design, the fade above).
+static double dDrcTarget = 2.0;
+static int nDrcWrites = 0, nDrcSinceGap = 0;
 static bool bDrcFadeIn = false;
 
 static HRESULT WasapiWriteFrames(const INT16* pSrc, INT32 nFrames)
@@ -515,6 +525,7 @@ static HRESULT WasapiWriteSeg()
 	dDrcLevel = dDrcLevel < 0 ? nPadding : dDrcLevel + (nPadding - dDrcLevel) * 0.05;	// smoothed: the reading moves in the card's ~10 ms steps
 	if (bDnSoundGap) {
 		bDnSoundGap = false;
+		nDrcSinceGap = 0;
 		if (nPadding > (UINT32)nAudSegLen * 3 / 2) {
 			return S_OK;
 		}
@@ -543,8 +554,14 @@ static HRESULT WasapiWriteSeg()
 
 	if (nPadding == 0) nDnAudEmpty++;	// the sound check: while it plays (a wait's own run-down is the fade above)
 	else if (nPadding < (UINT32)nAudSegLen * 3 / 5) nDnAudLow++;
+	if (nPadding < nDnAudMinPad) nDnAudMinPad = nPadding;
+	nDrcWrites++; nDrcSinceGap++;
+	if (nPadding < (UINT32)nAudSegLen * 3 / 5 && dDrcTarget == 2.0 && nDrcWrites > 600 && nDrcSinceGap > 30) {	// ran low: keep more queued from now on
+		const double room = (double)nBufferFrames / nAudSegLen - 1.25;
+		if (room > 2.0) { dDrcTarget = room < 2.75 ? room : 2.75; nDnAudRaised++; }
+	}
 
-	double dRatio = 1.0 + 0.005 * (nAudSegLen * 2.0 - dDrcLevel) / nAudSegLen;
+	double dRatio = 1.0 + 0.005 * (nAudSegLen * dDrcTarget - dDrcLevel) / nAudSegLen;
 	if (dRatio > 1.005) dRatio = 1.005;
 	if (dRatio < 0.995) dRatio = 0.995;
 	const double dWant = nAudSegLen * dRatio + dDrcFrac;
