@@ -8,7 +8,7 @@ struct DnPeer { int player; std::string ip; int port; };
 
 struct DnArgs {
 	std::string mode, game, autoInput;
-	std::wstring rompath, soundDump, frameLog, dump, ips;	// ips: a patch .dat (FBNeo's IPS format); its .ips files sit beside it	// dump (dn:practice): both SF2 fighters' memory, 0x600 bytes a frame (tests)	// soundDump: raw 16-bit stereo, one block per emulated frame (tests). frameLog: see DnFrameLog
+	std::wstring rompath, soundDump, soundLog, frameLog, dump, ips;	// soundLog: the WASAPI rate control, a line per write (tests, docs/latency.md)	// ips: a patch .dat (FBNeo's IPS format); its .ips files sit beside it	// dump (dn:practice): both SF2 fighters' memory, 0x600 bytes a frame (tests)	// soundDump: raw 16-bit stereo, one block per emulated frame (tests). frameLog: see DnFrameLog
 	int players = 2, me = 1, localPort = 7000, delay = 2, frames = 0;	// delay -1 = auto (--delay auto)
 	int testStart = 0;		// --test-start <frame>: acts as if the start key went down at that frame, and reports the credits (tests)
 	int testCrash = 0;		// --test-crash 1: crashes on the first input read (tests)

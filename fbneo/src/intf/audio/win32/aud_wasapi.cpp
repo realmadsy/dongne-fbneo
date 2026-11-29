@@ -465,6 +465,7 @@ bool bDnSoundGap = false;	// run.cpp: this frame's sound is a filler, the game w
 // frame fades in, as after a wait, instead of the two meeting in a click. Players' frames never set it.
 bool bDnSoundJump = false;
 static INT16 nDrcLastL = 0, nDrcLastR = 0;	// the last sample written, for that fade
+FILE* pDnSoundLog = NULL;	// --sound-log (dn_netplay.cpp opens it): per write, the queue, its smoothed level, samples out - in, the ratio
 
 // dn: the sound check (owner 2026-11-25: music breaking reported, nothing showed on the dev PC): what each write found and
 // did - the buffer empty (the card played silence before it: a tear) or under ~10 ms, a waited frame faded to silence, a
@@ -494,6 +495,49 @@ static double dDrcLevel = -1.0, dDrcFrac = 0.0;
 // his eight matches before), as the card's padding reading moves in ~10 ms steps and the higher queue left no room for a
 // frame at the top of them; and his sound came ~12 ms later from then on.
 static bool bDrcFadeIn = false;
+
+// A frame's sound made n samples long (owner 2026-11-29: "뭉개짐" heard in matches, never in Fightcade, which writes its
+// sound as it is). Up to 0.2.106 the whole frame was resampled by linear interpolation whenever n differed from the frame:
+// 14-28% of frames in an online match on the owner's PC, each losing a median 2.8 dB (worst 4.1) of what lies above 6 kHz,
+// unevenly from frame to frame. Now each sample to lose or add goes at the quietest point of its share of the frame (the
+// smallest step across it, both channels), every other sample as it was; the first and last stay, so frames still join
+// where they met. As many samples as before, so the queue behaves as before. A big squeeze (the buffer nearly full, more
+// than DRC_EDITS) still resamples.
+enum { DRC_EDITS = 8 };
+static void DrcFit(const INT16* in, INT32 seg, INT16* out, INT32 n)
+{
+	const INT32 d = n - seg, k = d < 0 ? -d : d;
+	if (k == 0) { memcpy(out, in, seg * 2 * sizeof(INT16)); return; }
+	if (k > DRC_EDITS || seg < 4 * (DRC_EDITS + 1)) {
+		for (INT32 j = 0; j < n; j++) {	// linear, first and last samples kept
+			const double x = n > 1 ? (double)j * (seg - 1) / (n - 1) : 0.0;
+			const INT32 i = (INT32)x, i1 = i + 1 < seg ? i + 1 : i;
+			const double f = x - i;
+			for (int c = 0; c < 2; c++) out[j * 2 + c] = (INT16)(in[i * 2 + c] + (in[i1 * 2 + c] - in[i * 2 + c]) * f);
+		}
+		return;
+	}
+	INT32 at[DRC_EDITS];
+	for (INT32 e = 0; e < k; e++) {	// the quietest point in each k-th of the frame, away from its ends
+		const INT32 lo = 1 + e * (seg - 2) / k, hi = 1 + (e + 1) * (seg - 2) / k;
+		INT32 best = lo, bestCost = 0x7fffffff;
+		for (INT32 i = lo; i < hi; i++) {
+			const INT32 cost = d < 0 ? abs(in[(i + 1) * 2] - in[(i - 1) * 2]) + abs(in[(i + 1) * 2 + 1] - in[(i - 1) * 2 + 1])	// dropping i: i-1 meets i+1
+			                         : abs(in[(i + 1) * 2] - in[i * 2]) + abs(in[(i + 1) * 2 + 1] - in[i * 2 + 1]);	// repeating i: i, i, then i+1
+			if (cost < bestCost) { bestCost = cost; best = i; }
+		}
+		at[e] = best;
+	}
+	INT32 j = 0, e = 0;
+	for (INT32 i = 0; i < seg; i++) {
+		if (e < k && i == at[e]) {
+			e++;
+			if (d < 0) continue;	// dropped
+			out[j * 2] = in[i * 2]; out[j * 2 + 1] = in[i * 2 + 1]; j++;	// repeated
+		}
+		out[j * 2] = in[i * 2]; out[j * 2 + 1] = in[i * 2 + 1]; j++;
+	}
+}
 
 static HRESULT WasapiWriteFrames(const INT16* pSrc, INT32 nFrames)
 {
@@ -560,6 +604,7 @@ static HRESULT WasapiWriteSeg()
 	dDrcFrac = dWant - nOut;
 	if (nOut > (INT32)(nBufferFrames - nPadding)) { nOut = (INT32)(nBufferFrames - nPadding); nDnAudSqueeze++; }	// never more than fits
 	if (nOut < 1) return S_OK;
+	if (pDnSoundLog) fprintf(pDnSoundLog, "%u %.0f %d %.5f\n", nPadding, dDrcLevel, nOut - nAudSegLen, dRatio);
 
 	if (nDrcOutMax < nOut) {
 		free(pDrcOut);
@@ -570,15 +615,7 @@ static HRESULT WasapiWriteSeg()
 			return WasapiWriteFrames(nAudNextSound, nAudSegLen);
 		}
 	}
-	for (INT32 j = 0; j < nOut; j++) {	// linear, first and last samples kept, so frames still join where they met
-		const double x = nOut > 1 ? (double)j * (nAudSegLen - 1) / (nOut - 1) : 0.0;
-		const INT32 i = (INT32)x;
-		const INT32 i1 = i + 1 < nAudSegLen ? i + 1 : i;
-		const double f = x - i;
-		for (int c = 0; c < 2; c++) {
-			pDrcOut[j * 2 + c] = (INT16)(nAudNextSound[i * 2 + c] + (nAudNextSound[i1 * 2 + c] - nAudNextSound[i * 2 + c]) * f);
-		}
-	}
+	DrcFit(nAudNextSound, nAudSegLen, pDrcOut, nOut);
 	if (bDrcFadeIn) {
 		bDrcFadeIn = false;
 		for (INT32 j = 0; j < nOut && j < DRC_FADE; j++) {

@@ -2783,6 +2783,8 @@ void DnNetAdvanceFrame()
 	if (gBoutEndAt >= 0 && (int)nCurrentFrame >= gBoutEndAt) { DnEnd("bout"); return; }	// every peer on the same frame
 	if (!gSession && !gAlone) return;
 	static FILE* dump = gArgs.soundDump.empty() ? NULL : _wfopen(gArgs.soundDump.c_str(), L"wb");
+	extern FILE* pDnSoundLog;	// aud_wasapi.cpp: --sound-log
+	if (!pDnSoundLog && !gArgs.soundLog.empty()) pDnSoundLog = _wfopen(gArgs.soundLog.c_str(), L"w");
 	if (dump && pBurnSoundOut) fwrite(pBurnSoundOut, 4, nBurnSoundLen, dump);	// what this frame played; compared against the peer in tests
 	if (gSession && pBurnSoundOut && nBurnSoundLen > 0) { gPlayed.assign(pBurnSoundOut, pBurnSoundOut + nBurnSoundLen * 2); gPlayedFrame = (int)nCurrentFrame; }	// the sound check (DnStepFrame)
 	if (gSession) ggpo_advance_frame(gSession);

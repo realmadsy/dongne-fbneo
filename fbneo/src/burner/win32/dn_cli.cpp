@@ -74,6 +74,7 @@ bool DnParseArgs(const wchar_t* cmdline, DnArgs& a, std::string& err)
 		if (k == L"--game") a.game = Narrow(v);
 		else if (k == L"--rompath") a.rompath = v;
 		else if (k == L"--sound-dump") a.soundDump = v;
+		else if (k == L"--sound-log") a.soundLog = v;
 		else if (k == L"--frame-log") a.frameLog = v;
 		else if (k == L"--ram-trace") a.ramTrace = v;
 		else if (k == L"--gfx-dump") a.gfxDump = v;
