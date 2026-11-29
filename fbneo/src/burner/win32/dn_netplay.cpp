@@ -2822,7 +2822,7 @@ void DnNetPollWait()
 // waited frame faded, a frame squeezed) and, watching, the frames waited for the feed, the pauses and the frames jumped to
 // catch up. Only a second that had any goes to the lobby ({"ev":"aud"}: the match log, and summed into the problem log's
 // summary); the first 10 s are left out (the start waits for the peer or the feed by design). Once: which output plays.
-extern void DnAudioTake(int* pEmpty, int* pLow, int* pFade, int* pSqueeze, int* pRaised, int* pMinPad);
+extern void DnAudioTake(int* pEmpty, int* pLow, int* pFade, int* pSqueeze, int* pMinPad);
 extern bool DnAudioInfo(UINT32* pBuffer, UINT32* pTarget);
 static void DnSoundCheck()
 {
@@ -2839,13 +2839,13 @@ static void DnSoundCheck()
 	const DWORD now = GetTickCount();
 	if (now - last < 1000) return;
 	last = now;
-	int empty, low, fade, squeeze, raised, lvl;
-	DnAudioTake(&empty, &low, &fade, &squeeze, &raised, &lvl);
+	int empty, low, fade, squeeze, lvl;
+	DnAudioTake(&empty, &low, &fade, &squeeze, &lvl);
 	if (gFrame < 600) { gWatchWait = gWatchPauses = gWatchSkip = gRbSnd = gRbClick = gRbJump = 0; return; }
 	if (!(empty | low | fade | squeeze | gWatchWait | gWatchPauses | gWatchSkip | gRbSnd)) return;
 	char j[256];
-	sprintf(j, "{\"ev\":\"aud\",\"empty\":%d,\"low\":%d,\"fade\":%d,\"squeeze\":%d,\"wait\":%d,\"pause\":%d,\"skip\":%d,\"rbSnd\":%d,\"rbClick\":%d,\"rbJump\":%d,\"raised\":%d,\"lvl\":%d,\"frame\":%d}",
-		empty, low, fade, squeeze, gWatchWait, gWatchPauses, gWatchSkip, gRbSnd, gRbClick, gRbJump, raised, lvl, gFrame);
+	sprintf(j, "{\"ev\":\"aud\",\"empty\":%d,\"low\":%d,\"fade\":%d,\"squeeze\":%d,\"wait\":%d,\"pause\":%d,\"skip\":%d,\"rbSnd\":%d,\"rbClick\":%d,\"rbJump\":%d,\"lvl\":%d,\"frame\":%d}",
+		empty, low, fade, squeeze, gWatchWait, gWatchPauses, gWatchSkip, gRbSnd, gRbClick, gRbJump, lvl, gFrame);
 	gWatchWait = gWatchPauses = gWatchSkip = gRbSnd = gRbClick = gRbJump = 0;
 	DnEmit(j);
 }
