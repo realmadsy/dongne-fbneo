@@ -1456,6 +1456,11 @@ int DnP2PLoad()
 	if (gArgs.audSegs >= 0) nAudSegCount = gArgs.audSegs;
 	{ extern double dDnDrcTarget; extern bool bDnSndFill; if (gArgs.sndTarget) dDnDrcTarget = gArgs.sndTarget; bDnSndFill = gArgs.sndFill; }	// aud_wasapi.cpp
 	nAudSampleRate[0] = nAudSampleRate[2] = 48000;
+	// The OKI MSM6295 (SF2's voices and hits) with its 7.6 kHz samples joined by straight lines (owner 2026-11-30: "지지직
+	// 거칠게, 안좋은 스피커로 듣는 느낌"). FBNeo since 2020-08 holds each sample flat at 1 (msm6295.cpp: "sounds like PCB"),
+	// the PCB's own filter missing: the steps' images filled 12-24 kHz, 15-25 dB above Fightcade's (whose older FBNeo
+	// interpolates at its 1). Only the sound: no game state, every peer the same build.
+	nInterpolation = gArgs.sndInterp;
 
 	if ((gExitCode = DnLoadGame(gArgs)) != 0) return 1;
 
