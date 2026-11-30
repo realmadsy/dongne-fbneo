@@ -465,6 +465,17 @@ bool bDnSoundGap = false;	// run.cpp: this frame's sound is a filler, the game w
 // frame fades in, as after a wait, instead of the two meeting in a click. Players' frames never set it.
 bool bDnSoundJump = false;
 static INT16 nDrcLastL = 0, nDrcLastR = 0;	// the last sample written, for that fade
+double dDnDrcTarget = 2.0;	// frames of sound the rate control keeps queued (--snd-target, tests)
+// The sound queue in a match (owner 2026-11-30, "A"; dn_netplay.cpp sets it, on unless --snd-fill 0). The side that
+// waited at the start pays the frames it is ahead back in holds over the first seconds, each a frame of sound the card
+// plays from the queue; the control put back 4 samples a frame, and the queue reached the floor 10-13 s in: the tear four
+// matches had there (11-30, the waiting side only, its lowest 155-179 samples). Now: topped up with silence when GGPO says
+// the match runs and when the queue ran dry, waited frames keep it at its target, and the control is twice as quick
+// (1%: 8 samples a frame, what DrcFit puts at quiet points). netsim, 1P waiting 1.5 s and holding every 11 s, 60 s twice:
+// writes under 10 ms 1P 133 -> 0, 2P 322 -> 61 (the first 5 s only), queue empty 20 -> 0; the queue at its target
+// sooner, the same delay once there.
+bool bDnSndFill = false;
+bool bDnSndTopUp = false;	// dn_netplay.cpp: GGPO says the match runs
 FILE* pDnSoundLog = NULL;	// --sound-log (dn_netplay.cpp opens it): per write, the queue, its smoothed level, samples out - in, the ratio
 
 // dn: the sound check (owner 2026-11-25: music breaking reported, nothing showed on the dev PC): what each write found and
@@ -563,10 +574,20 @@ static HRESULT WasapiWriteSeg()
 	if (FAILED(pAudioClient->GetCurrentPadding(&nPadding))) {
 		nPadding = nAudSegLen * 2;
 	}
+	// the match's start: the queue starts near empty (the boot and the connection played the first fill out),
+	// and the control alone took 10-15 s to bring it up, so a hold in that time tore the sound (owner 2026-11-30, 11-13 s in).
+	// Silence up to the target when GGPO says the match runs, while its sound is only starting; and when the queue ran dry
+	// (the card is playing silence already): one gap, not seconds of near-empty writes tearing again and again.
+	if (bDnSndFill && (bDnSndTopUp || nPadding == 0) && nPadding < (UINT32)(nAudSegLen * dDnDrcTarget)) {
+		bDnSndTopUp = false;
+		BYTE* pData = NULL;
+		const UINT32 nAdd = (UINT32)(nAudSegLen * dDnDrcTarget) - nPadding;
+		if (nPadding + nAdd + nAudSegLen <= nBufferFrames && SUCCEEDED(pRenderClient->GetBuffer(nAdd, &pData)) && SUCCEEDED(pRenderClient->ReleaseBuffer(nAdd, AUDCLNT_BUFFERFLAGS_SILENT))) { nPadding += nAdd; dDrcLevel = nPadding; }
+	}
 	dDrcLevel = dDrcLevel < 0 ? nPadding : dDrcLevel + (nPadding - dDrcLevel) * 0.05;	// smoothed: the reading moves in the card's ~10 ms steps
 	if (bDnSoundGap) {
 		bDnSoundGap = false;
-		if (nPadding > (UINT32)nAudSegLen * 3 / 2) {
+		if (nPadding > (UINT32)(nAudSegLen * (bDnSndFill ? dDnDrcTarget : dDnDrcTarget - 0.5))) {
 			return S_OK;
 		}
 		if (!bDrcFadeIn) nDnAudFade++;	// the sound check: once a break, however many frames it waits
@@ -596,9 +617,10 @@ static HRESULT WasapiWriteSeg()
 	else if (nPadding < (UINT32)nAudSegLen * 3 / 5) nDnAudLow++;
 	if (nPadding < nDnAudMinPad) nDnAudMinPad = nPadding;
 
-	double dRatio = 1.0 + 0.005 * (nAudSegLen * 2.0 - dDrcLevel) / nAudSegLen;
-	if (dRatio > 1.005) dRatio = 1.005;
-	if (dRatio < 0.995) dRatio = 0.995;
+	const double dGain = bDnSndFill ? 0.01 : 0.005;
+	double dRatio = 1.0 + dGain * (nAudSegLen * dDnDrcTarget - dDrcLevel) / nAudSegLen;
+	if (dRatio > 1.0 + dGain) dRatio = 1.0 + dGain;
+	if (dRatio < 1.0 - dGain) dRatio = 1.0 - dGain;
 	const double dWant = nAudSegLen * dRatio + dDrcFrac;
 	INT32 nOut = (INT32)dWant;
 	dDrcFrac = dWant - nOut;

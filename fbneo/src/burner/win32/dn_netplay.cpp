@@ -1394,6 +1394,11 @@ static bool __cdecl cbEvent(GGPOEvent* e)
 		case GGPO_EVENTCODE_TIMESYNC:
 			gFramesAhead = e->u.timesync.frames_ahead;
 			break;
+		case GGPO_EVENTCODE_RUNNING: {	// the match itself starts: the sound queue topped up (aud_wasapi.cpp bDnSndFill)
+			extern bool bDnSndTopUp;
+			bDnSndTopUp = true;
+			break;
+		}
 	}
 	return true;
 }
@@ -1449,6 +1454,7 @@ int DnP2PLoad()
 	nAudSegCount = 4;
 	if (gArgs.audSelect >= 0) nAudSelect = gArgs.audSelect;	// tests (tools/latency audio)
 	if (gArgs.audSegs >= 0) nAudSegCount = gArgs.audSegs;
+	{ extern double dDnDrcTarget; extern bool bDnSndFill; if (gArgs.sndTarget) dDnDrcTarget = gArgs.sndTarget; bDnSndFill = gArgs.sndFill; }	// aud_wasapi.cpp
 	nAudSampleRate[0] = nAudSampleRate[2] = 48000;
 
 	if ((gExitCode = DnLoadGame(gArgs)) != 0) return 1;
@@ -2612,6 +2618,7 @@ int DnNetGetInput()
 	// GGPO says we're ahead of the peer by gFramesAhead frames: pay it back one held frame at a time, at least
 	// 10 frames apart. Holding them all in a row froze the picture for 50-70 ms (measured with tools/netsim.js).
 	static int sinceHold = 0;
+	if (gArgs.testHold && gFrame > 0 && gFrame % gArgs.testHold == 0 && (!gArgs.testHoldMe || gArgs.testHoldMe == gArgs.me)) gFramesAhead++;	// tests
 	if (gFramesAhead > 0 && sinceHold >= 10) {
 		gFramesAhead--;
 		gHeldFrames++;
