@@ -85,6 +85,7 @@ void DnSnapAsk();	// {"cmd":"snap"}: a player's newest final state, for a late s
 void DnWatchState(const std::string& line);	// {"cmd":"state","d":base64}: a spectator starts from it
 void DnReplayCmd(const std::string& line);	// {"cmd":"replay","op":"pause"|"play"|"speed"|"step"|"seek","x":n}: a replay's controls
 void DnWatchFeed(const std::string& line);	// {"cmd":"feed","from":f,"d":"n:w.w,...","h":"f:h,..."}: a spectator's next inputs (see dn_netplay.cpp)
+void DnSetScanlines(const std::string& line);	// {"cmd":"scanlines","on":1}: Fightcade's scanlines over the picture (vid_directx9.cpp)
 void DnSetVolume(const std::string& line);	// {"cmd":"volume","v":0-100}: the game's sound, from the lobby's slider
 void DnSetSeat(const std::string& line);	// {"cmd":"seat","to":3}: move to that player number if nobody holds it
 void DnSetPractice(const std::string& line);	// {"cmd":"practice","move":0,"guard":0,"stun":1}

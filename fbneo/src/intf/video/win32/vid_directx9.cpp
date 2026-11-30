@@ -1895,8 +1895,61 @@ static int dx9AltSelectFullscreenMode(VidSDisplayScoreInfo* pScoreInfo)
 	return 0;
 }
 
+// dn: scanlines as Fightcade draws them (owner 2026-11-30, "둘 다 (C)": the picture a whole multiple of the game's height, and
+// these). Read off the owner's Fightcade at 4x: the four screen rows of a game line at 108, 115, 101 and 86 of 119 (91, 97, 85,
+// 72%), the same in every line. Drawn as one texture of a texel per screen row, multiplied over the picture after it is drawn.
+// Only when the picture is a whole multiple of the game's height (at 4.31x the lines would beat); another multiple stretches
+// the four rows over its own count.
+int nDnScanlines = 0;	// the lobby's 주사선 (dn_netplay.cpp DnSetScanlines)
+static IDirect3DTexture9* pDnScanTex = NULL;
+static int nDnScanH = 0, nDnScanTexH = 0;
+
+static float DnScanLevel(int i, int n)	// row i of the n screen rows of a game line
+{
+	static const float lv[4] = { 108 / 119.f, 115 / 119.f, 101 / 119.f, 86 / 119.f };
+	const float t = (i + 0.5f) * 4 / n - 0.5f;	// in Fightcade's rows
+	if (t <= 0) return lv[0];
+	if (t >= 3) return lv[3];
+	const int k = (int)t;
+	return lv[k] + (lv[k + 1] - lv[k]) * (t - k);
+}
+
+static void DnDrawScanlines()
+{
+	if (!nDnScanlines || nRotateGame || nGameImageHeight <= 0 || nVidFullscreen) return;
+	const int h = nImageHeight;
+	if (h % nGameImageHeight || h / nGameImageHeight < 2) return;
+	if (!pDnScanTex || nDnScanH != h) {
+		RELEASE(pDnScanTex);
+		int th = 1;
+		while (th < h) th <<= 1;	// a power of two tall, for any card: only the first h rows are used
+		if (FAILED(pD3DDevice->CreateTexture(1, th, 1, 0, D3DFMT_X8R8G8B8, D3DPOOL_MANAGED, &pDnScanTex, NULL))) { pDnScanTex = NULL; return; }
+		D3DLOCKED_RECT lr;
+		if (FAILED(pDnScanTex->LockRect(0, &lr, NULL, 0))) { RELEASE(pDnScanTex); return; }
+		const int n = h / nGameImageHeight;
+		for (int y = 0; y < th; y++) {
+			const DWORD c = y < h ? (DWORD)(DnScanLevel(y % n, n) * 255 + 0.5f) : 255;
+			*(DWORD*)((BYTE*)lr.pBits + y * lr.Pitch) = 0xFF000000 | c << 16 | c << 8 | c;
+		}
+		pDnScanTex->UnlockRect(0);
+		nDnScanH = h; nDnScanTexH = th;
+	}
+	d3dvertex q[4];
+	for (int i = 0; i < 4; i++) { q[i] = vertex[i]; q[i].u = (i & 1) ? 1.0f : 0.0f; q[i].v = (i & 2) ? (float)h / nDnScanTexH : 0.0f; }	// over the picture, a texel a row
+	pD3DDevice->SetTexture(0, pDnScanTex);
+	pD3DDevice->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+	pD3DDevice->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ZERO);
+	pD3DDevice->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_SRCCOLOR);	// the picture times the row's level
+	pD3DDevice->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, q, sizeof(d3dvertex));
+	pD3DDevice->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);	// back as dx9AltReset leaves them
+	pD3DDevice->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+	pD3DDevice->SetRenderState(D3DRS_ALPHABLENDENABLE, bVidMotionBlur ? TRUE : FALSE);
+}
+
 static void dx9AltReleaseTexture()
 {
+	RELEASE(pDnScanTex)
+	nDnScanH = 0;
 	RELEASE(pTexture)
 	RELEASE(emuTexture[0])
 	RELEASE(emuTexture[1])
@@ -2583,6 +2636,7 @@ static int dx9AltRender()  // MemToSurf
 		} else {
 			pD3DDevice->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, vertex, sizeof(d3dvertex));
 		}
+		DnDrawScanlines();
 	}
 
 	// draw osd text

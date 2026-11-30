@@ -280,6 +280,7 @@ bool DnIpcPoll()
 		if (l.find("\"cmd\":\"seat\"") != std::string::npos) DnSetSeat(l);
 		if (l.find("\"cmd\":\"delay\"") != std::string::npos) DnSetDelay(l);
 		if (l.find("\"cmd\":\"volume\"") != std::string::npos) DnSetVolume(l);
+		if (l.find("\"cmd\":\"scanlines\"") != std::string::npos) DnSetScanlines(l);
 		if (l.find("\"cmd\":\"feed\"") != std::string::npos) DnWatchFeed(l);
 		if (l.find("\"cmd\":\"replay\"") != std::string::npos) DnReplayCmd(l);
 		if (l.find("\"cmd\":\"snap\"") != std::string::npos) DnSnapAsk();

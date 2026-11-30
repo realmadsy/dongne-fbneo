@@ -2808,6 +2808,15 @@ static int DnAutoDelay(int pingMs)
 	return d < 0 ? 0 : d > DN_MAX_AUTO_DELAY ? DN_MAX_AUTO_DELAY : d;
 }
 
+// The lobby's 주사선 switch ({"cmd":"scanlines","on":0|1}), at once: the next frame drawn has them or not (vid_directx9.cpp)
+void DnSetScanlines(const std::string& line)
+{
+	extern int nDnScanlines;
+	extern std::vector<int> DnJsonInts(const std::string& s, const char* key);
+	const std::vector<int> v = DnJsonInts(line, "on");
+	nDnScanlines = !v.empty() && v[0] != 0;
+}
+
 // The lobby's volume slider ({"cmd":"volume","v":0-100}), at once. A bot's game stays silent (see --auto-input).
 void DnSetVolume(const std::string& line)
 {
