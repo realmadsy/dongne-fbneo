@@ -476,6 +476,12 @@ double dDnDrcTarget = 2.0;	// frames of sound the rate control keeps queued (--s
 // sooner, the same delay once there.
 bool bDnSndFill = false;
 bool bDnSndTopUp = false;	// dn_netplay.cpp: GGPO says the match runs
+// The match's first seconds (owner 2026-11-30): the side ahead at the start pays it back in holds, one every 10 frames,
+// faster than the control can put sound back (0.2.113 still had writes under 10 ms in the first 5 s, the late side in
+// netsim). So a frame more is kept queued for 10 s after the start, then the target goes back to 2 over 5 s (2.7
+// samples a frame, DrcFit's quiet points). The delay is the usual one from 15 s on.
+bool bDnSndStart = false;
+static int nDnSndSinceRun = -1;	// writes since GGPO said the match runs (-1: not yet)
 FILE* pDnSoundLog = NULL;	// --sound-log (dn_netplay.cpp opens it): per write, the queue, its smoothed level, samples out - in, the ratio
 
 // dn: the sound check (owner 2026-11-25: music breaking reported, nothing showed on the dev PC): what each write found and
@@ -497,6 +503,12 @@ bool DnAudioInfo(UINT32* pBuffer, UINT32* pTarget)
 	*pBuffer = nBufferFrames; *pTarget = nTargetFrames;
 	return pAudioClient != NULL;
 }
+// the sound check (2026-11-30): frames whose sound was, sample for sample, the frame before's again (not silence). The
+// game's own frames never repeat like that; a stale buffer written twice does, heard as tearing (the owner's recording
+// of a match had a frame's sound twice, then a jump, about every 3 frames)
+int nDnAudRepeat = 0;
+static INT16* pDnPrevSeg = NULL;
+static INT32 nDnPrevSegLen = 0;
 enum { DRC_FADE = 256 };	// samples (5 ms) to fade out to silence or in from it
 static INT16* pDrcOut = NULL;
 static INT32 nDrcOutMax = 0;
@@ -578,16 +590,19 @@ static HRESULT WasapiWriteSeg()
 	// and the control alone took 10-15 s to bring it up, so a hold in that time tore the sound (owner 2026-11-30, 11-13 s in).
 	// Silence up to the target when GGPO says the match runs, while its sound is only starting; and when the queue ran dry
 	// (the card is playing silence already): one gap, not seconds of near-empty writes tearing again and again.
-	if (bDnSndFill && (bDnSndTopUp || nPadding == 0) && nPadding < (UINT32)(nAudSegLen * dDnDrcTarget)) {
+	if (bDnSndTopUp && bDnSndStart) nDnSndSinceRun = 0;
+	const double dTarget = dDnDrcTarget + (nDnSndSinceRun < 0 || nDnSndSinceRun >= 900 ? 0.0 : nDnSndSinceRun < 600 ? 1.0 : (900 - nDnSndSinceRun) / 300.0);
+	if (nDnSndSinceRun >= 0 && nDnSndSinceRun < 900) nDnSndSinceRun++;
+	if (bDnSndFill && (bDnSndTopUp || nPadding == 0) && nPadding < (UINT32)(nAudSegLen * dTarget)) {
 		bDnSndTopUp = false;
 		BYTE* pData = NULL;
-		const UINT32 nAdd = (UINT32)(nAudSegLen * dDnDrcTarget) - nPadding;
+		const UINT32 nAdd = (UINT32)(nAudSegLen * dTarget) - nPadding;
 		if (nPadding + nAdd + nAudSegLen <= nBufferFrames && SUCCEEDED(pRenderClient->GetBuffer(nAdd, &pData)) && SUCCEEDED(pRenderClient->ReleaseBuffer(nAdd, AUDCLNT_BUFFERFLAGS_SILENT))) { nPadding += nAdd; dDrcLevel = nPadding; }
 	}
 	dDrcLevel = dDrcLevel < 0 ? nPadding : dDrcLevel + (nPadding - dDrcLevel) * 0.05;	// smoothed: the reading moves in the card's ~10 ms steps
 	if (bDnSoundGap) {
 		bDnSoundGap = false;
-		if (nPadding > (UINT32)(nAudSegLen * (bDnSndFill ? dDnDrcTarget : dDnDrcTarget - 0.5))) {
+		if (nPadding > (UINT32)(nAudSegLen * (bDnSndFill ? dTarget : dTarget - 0.5))) {
 			return S_OK;
 		}
 		if (!bDrcFadeIn) nDnAudFade++;	// the sound check: once a break, however many frames it waits
@@ -613,12 +628,19 @@ static HRESULT WasapiWriteSeg()
 		bDrcFadeIn = true;
 	}
 
+	if (nDnPrevSegLen != nAudSegLen) { free(pDnPrevSeg); pDnPrevSeg = (INT16*)calloc(nAudSegLen * 2, sizeof(INT16)); nDnPrevSegLen = pDnPrevSeg ? nAudSegLen : 0; }
+	if (pDnPrevSeg) {
+		if (!memcmp(pDnPrevSeg, nAudNextSound, nAudSegLen * 2 * sizeof(INT16))) {
+			for (INT32 i = 0; i < nAudSegLen * 2; i++) if (nAudNextSound[i] != nAudNextSound[0]) { nDnAudRepeat++; break; }	// a held level is no repeat
+		}
+		memcpy(pDnPrevSeg, nAudNextSound, nAudSegLen * 2 * sizeof(INT16));
+	}
 	if (nPadding == 0) nDnAudEmpty++;	// the sound check: while it plays (a wait's own run-down is the fade above)
 	else if (nPadding < (UINT32)nAudSegLen * 3 / 5) nDnAudLow++;
 	if (nPadding < nDnAudMinPad) nDnAudMinPad = nPadding;
 
 	const double dGain = bDnSndFill ? 0.01 : 0.005;
-	double dRatio = 1.0 + dGain * (nAudSegLen * dDnDrcTarget - dDrcLevel) / nAudSegLen;
+	double dRatio = 1.0 + dGain * (nAudSegLen * dTarget - dDrcLevel) / nAudSegLen;
 	if (dRatio > 1.0 + dGain) dRatio = 1.0 + dGain;
 	if (dRatio < 1.0 - dGain) dRatio = 1.0 - dGain;
 	const double dWant = nAudSegLen * dRatio + dDrcFrac;

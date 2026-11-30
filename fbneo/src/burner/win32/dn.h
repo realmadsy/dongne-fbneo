@@ -14,6 +14,7 @@ struct DnArgs {
 	int testCrash = 0;		// --test-crash 1: crashes on the first input read (tests)
 	int testHold = 0, testHoldMe = 0;	// --test-hold <frames> [--test-hold-me <player>]: a frame of advantage every that many frames, as GGPO's time sync asks (tests: the sound after a hold, owner 2026-11-30)
 	int sndInterp = 3;		// FBNeo's nInterpolation in a match: 3 = the OKI's samples joined by straight lines (owner 2026-11-30, "지지직"); --snd-interp 1: as up to 0.2.113
+	bool sndStart = true;	// a frame more of sound queued for the match's first 10 s, then back over 5 s (aud_wasapi.cpp; owner 2026-11-30); --snd-start 0: not
 	int sndTarget = 0;		// --snd-target <frames>: the sound queue kept that full (tests; 2 unless given)
 	bool sndFill = true;	// the sound queue filled when the match starts and kept up (aud_wasapi.cpp bDnSndFill; owner 2026-11-30, "A"); --snd-fill 0: as up to 0.2.112
 	int testSlow = 0;		// --test-slow <ms>: every 30th frame takes that much longer, like a slow PC re-running frames (tools/netsim.js --slow)

@@ -677,6 +677,12 @@ static int gPlayedFrame = -1, gRbSnd = 0, gRbClick = 0, gRbJump = 0;
 
 static void DnStepFrame(bool draw)
 {
+	// A rollback runs here from inside the frame being made (GGPO's look during the pacing wait and right before the input,
+	// run.cpp RunPacePresent / DnNetGetInput): that frame's sound goes to pBurnSoundOut = nAudNextSound once this returns.
+	// Left on the discard buffer, the frame rendered its sound into it and the card got the frame before's again: one frame
+	// twice and a jump, at most rollbacks (owner 2026-11-30: tearing on both sides, more at 29 ms than at 4; netsim rtt 30,
+	// 40 s: 288 and 129 frames repeated). So both are put back.
+	struct Restore { INT16* s; UINT8* d; bool on; ~Restore() { if (on) { pBurnSoundOut = s; pBurnDraw = d; } } } restore = { pBurnSoundOut, pBurnDraw, !draw };
 	if (!draw) {
 		// Sound chips only clock while they render (e.g. YM2610Render returns early without pBurnSoundOut), so a
 		// re-simulated frame still renders, into a buffer nobody plays: otherwise sample playback and envelopes come
@@ -1451,10 +1457,10 @@ int DnP2PLoad()
 	if (gArgs.vidSelect >= 0) nVidSelect = (UINT32)gArgs.vidSelect;	// tests (tools/latency)
 	if (gArgs.dwmSync >= 0) bVidDWMSync = gArgs.dwmSync != 0;
 	nAudSelect = 2;
-	nAudSegCount = 4;
+	nAudSegCount = 6;	// room for 6 frames; the rate control keeps 2 queued (3 in a match's first seconds): room alone adds no delay
 	if (gArgs.audSelect >= 0) nAudSelect = gArgs.audSelect;	// tests (tools/latency audio)
 	if (gArgs.audSegs >= 0) nAudSegCount = gArgs.audSegs;
-	{ extern double dDnDrcTarget; extern bool bDnSndFill; if (gArgs.sndTarget) dDnDrcTarget = gArgs.sndTarget; bDnSndFill = gArgs.sndFill; }	// aud_wasapi.cpp
+	{ extern double dDnDrcTarget; extern bool bDnSndFill, bDnSndStart; if (gArgs.sndTarget) dDnDrcTarget = gArgs.sndTarget; bDnSndFill = gArgs.sndFill; bDnSndStart = gArgs.sndStart; }	// aud_wasapi.cpp
 	nAudSampleRate[0] = nAudSampleRate[2] = 48000;
 	// The OKI MSM6295 (SF2's voices and hits) with its 7.6 kHz samples joined by straight lines (owner 2026-11-30: "지지직
 	// 거칠게, 안좋은 스피커로 듣는 느낌"). FBNeo since 2020-08 holds each sample flat at 1 (msm6295.cpp: "sounds like PCB"),
@@ -2884,11 +2890,14 @@ static void DnSoundCheck()
 	last = now;
 	int empty, low, fade, squeeze, lvl;
 	DnAudioTake(&empty, &low, &fade, &squeeze, &lvl);
+	extern int nDnAudRepeat;
+	const int rep = nDnAudRepeat;
+	nDnAudRepeat = 0;
 	if (gFrame < 600) { gWatchWait = gWatchPauses = gWatchSkip = gRbSnd = gRbClick = gRbJump = 0; return; }
-	if (!(empty | low | fade | squeeze | gWatchWait | gWatchPauses | gWatchSkip | gRbSnd)) return;
+	if (!(empty | low | fade | squeeze | gWatchWait | gWatchPauses | gWatchSkip | gRbSnd | rep)) return;
 	char j[256];
-	sprintf(j, "{\"ev\":\"aud\",\"empty\":%d,\"low\":%d,\"fade\":%d,\"squeeze\":%d,\"wait\":%d,\"pause\":%d,\"skip\":%d,\"rbSnd\":%d,\"rbClick\":%d,\"rbJump\":%d,\"lvl\":%d,\"frame\":%d}",
-		empty, low, fade, squeeze, gWatchWait, gWatchPauses, gWatchSkip, gRbSnd, gRbClick, gRbJump, lvl, gFrame);
+	sprintf(j, "{\"ev\":\"aud\",\"empty\":%d,\"low\":%d,\"fade\":%d,\"squeeze\":%d,\"wait\":%d,\"pause\":%d,\"skip\":%d,\"rbSnd\":%d,\"rbClick\":%d,\"rbJump\":%d,\"rep\":%d,\"lvl\":%d,\"frame\":%d}",
+		empty, low, fade, squeeze, gWatchWait, gWatchPauses, gWatchSkip, gRbSnd, gRbClick, gRbJump, rep, lvl, gFrame);
 	gWatchWait = gWatchPauses = gWatchSkip = gRbSnd = gRbClick = gRbJump = 0;
 	DnEmit(j);
 }
