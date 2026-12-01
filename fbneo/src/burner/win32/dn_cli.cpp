@@ -87,6 +87,9 @@ bool DnParseArgs(const wchar_t* cmdline, DnArgs& a, std::string& err)
 		else if (k == L"--snd-target") ok = ParseInt(v, 1, 8, a.sndTarget);
 		else if (k == L"--snd-interp") ok = ParseInt(v, 0, 3, a.sndInterp);
 		else if (k == L"--snd-start") a.sndStart = wcscmp(v, L"0") != 0;
+		else if (k == L"--snd-band") a.sndBand = wcscmp(v, L"0") != 0;
+		else if (k == L"--test-vol-ym") ok = ParseInt(v, 0, 400, a.testVolYm);
+		else if (k == L"--test-vol-oki") ok = ParseInt(v, 0, 400, a.testVolOki);
 		else if (k == L"--snd-fill") a.sndFill = wcscmp(v, L"0") != 0;
 		else if (k == L"--free-coin") a.freeCoin = wcscmp(v, L"1") == 0;
 		else if (k == L"--seat-restart") a.seatRestart = wcscmp(v, L"1") == 0;

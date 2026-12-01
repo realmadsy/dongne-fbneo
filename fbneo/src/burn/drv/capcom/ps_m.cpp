@@ -20,9 +20,10 @@ INT32 PsmInit()
 
 	BurnYM2151InitBuffered(3579540, 1, NULL, 1);		// Init FM sound chip
 
-	//BurnYM2151SetAllRoutes(0.35, BURN_SND_ROUTE_BOTH);
-	BurnYM2151SetRoute(BURN_SND_YM2151_YM2151_ROUTE_1, 0.35, BURN_SND_ROUTE_LEFT);
-	BurnYM2151SetRoute(BURN_SND_YM2151_YM2151_ROUTE_2, 0.35, BURN_SND_ROUTE_RIGHT);
+	// dn: both FM outputs into both channels, as the mono CPS1 board sums them and as Fightcade's FBNeo plays it (owner
+	// 2026-12-01: "Fightcade 100, ours 90-95"). Split left/right, SF2's music (the same on both outputs) came out 6 dB under
+	// the voices and hits: the same attract demo, aligned, had Fightcade's music +5.6 dB and its voices +0.0 dB.
+	BurnYM2151SetAllRoutes(0.35, BURN_SND_ROUTE_BOTH);
 
 	// Init ADPCM
 	MSM6295ROM = CpsAd;

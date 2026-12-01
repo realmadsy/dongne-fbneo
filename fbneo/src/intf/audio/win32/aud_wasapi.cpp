@@ -481,6 +481,12 @@ bool bDnSndTopUp = false;	// dn_netplay.cpp: GGPO says the match runs
 // netsim). So a frame more is kept queued for 10 s after the start, then the target goes back to 2 over 5 s (2.7
 // samples a frame, DrcFit's quiet points). The delay is the usual one from 15 s on.
 bool bDnSndStart = false;
+// The quiet band (owner 2026-12-01, "Fightcade 100, ours 90-95"): Fightcade writes every frame's sound as it is. The control
+// here moved a sample in or out about 7 times a second with the queue already at its target, chasing the level reading's
+// own wobble (the card takes 10 ms at a time). Now, once the queue is within 0.15 frame of the target, each frame goes out
+// untouched until it strays 0.4 frame away (a hold, a drift), and the control brings it back as before.
+bool bDnSndBand = false;
+static bool bDrcInBand = false;
 static int nDnSndSinceRun = -1;	// writes since GGPO said the match runs (-1: not yet)
 FILE* pDnSoundLog = NULL;	// --sound-log (dn_netplay.cpp opens it): per write, the queue, its smoothed level, samples out - in, the ratio
 
@@ -643,6 +649,11 @@ static HRESULT WasapiWriteSeg()
 	double dRatio = 1.0 + dGain * (nAudSegLen * dTarget - dDrcLevel) / nAudSegLen;
 	if (dRatio > 1.0 + dGain) dRatio = 1.0 + dGain;
 	if (dRatio < 1.0 - dGain) dRatio = 1.0 - dGain;
+	if (bDnSndBand) {
+		const double dOff = fabs(nAudSegLen * dTarget - dDrcLevel) / nAudSegLen;	// frames from the target
+		if (dOff < 0.15) bDrcInBand = true; else if (dOff > 0.4) bDrcInBand = false;
+		if (bDrcInBand) { dRatio = 1.0; dDrcFrac = 0.0; }
+	}
 	const double dWant = nAudSegLen * dRatio + dDrcFrac;
 	INT32 nOut = (INT32)dWant;
 	dDrcFrac = dWant - nOut;

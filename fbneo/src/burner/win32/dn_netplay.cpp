@@ -1460,7 +1460,7 @@ int DnP2PLoad()
 	nAudSegCount = 6;	// room for 6 frames; the rate control keeps 2 queued (3 in a match's first seconds): room alone adds no delay
 	if (gArgs.audSelect >= 0) nAudSelect = gArgs.audSelect;	// tests (tools/latency audio)
 	if (gArgs.audSegs >= 0) nAudSegCount = gArgs.audSegs;
-	{ extern double dDnDrcTarget; extern bool bDnSndFill, bDnSndStart; if (gArgs.sndTarget) dDnDrcTarget = gArgs.sndTarget; bDnSndFill = gArgs.sndFill; bDnSndStart = gArgs.sndStart; }	// aud_wasapi.cpp
+	{ extern double dDnDrcTarget; extern bool bDnSndFill, bDnSndStart, bDnSndBand; if (gArgs.sndTarget) dDnDrcTarget = gArgs.sndTarget; bDnSndFill = gArgs.sndFill; bDnSndStart = gArgs.sndStart; bDnSndBand = gArgs.sndBand; }	// aud_wasapi.cpp
 	nAudSampleRate[0] = nAudSampleRate[2] = 48000;
 	// The OKI MSM6295 (SF2's voices and hits) with its 7.6 kHz samples joined by straight lines (owner 2026-11-30: "지지직
 	// 거칠게, 안좋은 스피커로 듣는 느낌"). FBNeo since 2020-08 holds each sample flat at 1 (msm6295.cpp: "sounds like PCB"),
@@ -1469,6 +1469,12 @@ int DnP2PLoad()
 	nInterpolation = gArgs.sndInterp;
 
 	if ((gExitCode = DnLoadGame(gArgs)) != 0) return 1;
+	if ((gArgs.testVolYm >= 0 || gArgs.testVolOki >= 0) && (BurnDrvGetHardwareCode() & HARDWARE_PUBLIC_MASK) == HARDWARE_CAPCOM_CPS1) {	// tests: each chip's share (ps_m.cpp PsmInit: 0.35 / 0.30)
+		extern void BurnYM2151SetRoute(INT32 nIndex, double nVolume, INT32 nRouteDir);
+		extern void MSM6295SetRoute(INT32 nChip, double nVolume, INT32 nRouteDir);
+		const double ym = 0.35 * (gArgs.testVolYm < 0 ? 100 : gArgs.testVolYm) / 100, oki = 0.30 * (gArgs.testVolOki < 0 ? 100 : gArgs.testVolOki) / 100;
+		BurnYM2151SetRoute(0, ym, 3); BurnYM2151SetRoute(1, ym, 3); MSM6295SetRoute(0, oki, 3);	// both ways, as ps_m.cpp now
+	}
 
 	gAlone = gPlayers == 1 || gArgs.practice || gArgs.watch;		// alone in a room, or practising: no peer and no rollback, so no GGPO (it can't run a session of one)
 	if (gArgs.practice && gArgs.game == "sf2ce" && !gArgs.mission.empty()) DnMissionOpen(gArgs.mission, gArgs.demo);	// before the settings: a mission keeps its own
